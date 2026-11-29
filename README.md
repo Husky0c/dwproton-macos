@@ -10,30 +10,34 @@ DWProton macOS 是面向 Intel macOS 的 Wine 运行时，基于 DWProton 11.0-1
 
 ## 安装
 
-1. 下载 `dwproton-x64-macos-11.0.2.tar.gz` 和 `SHA256SUMS`。[下载 11.0.2](https://github.com/Husky0c/dwproton-macos/releases/tag/v11.0.2) · [版本说明](CHANGELOG.md)
+1. 下载 `dwproton-x64-macos-11.0.3.tar.gz` 和 `SHA256SUMS`。[预览版下载](https://github.com/Husky0c/dwproton-macos/releases) · [版本说明](CHANGELOG.md)
 2. 在下载目录校验并解压。
 
    ```sh
    shasum -a 256 -c --ignore-missing SHA256SUMS &&
-     tar -xzf dwproton-x64-macos-11.0.2.tar.gz
+     tar -xzf dwproton-x64-macos-11.0.3.tar.gz
    ```
 
-3. 将解压得到的 `dwproton-x64-macos-11.0.2.app` 放入 `~/Library/Application Support/heroic/tools/wine/`。
-4. 重启 Heroic，在游戏设置的 Wine 版本中选择 **DWProton macOS x64 - 11.0.2**。
+3. 将解压得到的 `dwproton-x64-macos-11.0.3.app` 放入 `~/Library/Application Support/heroic/tools/wine/`。
+4. 重启 Heroic，在游戏设置的 Wine 版本中选择 **DWProton macOS x64 - 11.0.3**。
 
 安装后可从终端检查运行时版本。
 
 ```sh
-"$HOME/Library/Application Support/heroic/tools/wine/dwproton-x64-macos-11.0.2.app/Contents/Resources/wine/bin/wine" --version
+"$HOME/Library/Application Support/heroic/tools/wine/dwproton-x64-macos-11.0.3.app/Contents/Resources/wine/bin/wine" --version
 ```
 
-Heroic 显示 macOS 发行版本 `11.0.2`，`wine --version` 显示上游 Wine 版本 `11.0`。
+Heroic 显示 macOS 发行版本 `11.0.3`，`wine --version` 显示上游 Wine 版本 `11.0`。
 
 ## 兼容性
 
 验证环境为 macOS 26.7.3、Intel Core i5-12600KF 和 NVIDIA GeForce RTX 5060。主分支构建通过了 32 位和 64 位 Windows 程序的基础运行测试。Apple Silicon 和其他显卡的兼容性待验证。
 
-NIKKE 已在开发构建中通过官方启动器进入大厅。测试时在游戏的 Wine 容器中单独配置了 DXVK。标题背景视频仍有解码错误。
+NIKKE 已在开发构建中通过官方启动器进入大厅。测试时在游戏的 Wine 容器中单独配置了 DXVK。标题背景视频仍有解码错误。若官方启动器的内嵌浏览器无法显示，可在 Heroic 的 NIKKE 条目中设置以下环境变量。
+
+```sh
+export DWPROTON_NIKKE_BROWSER_ARGS='--disable-gpu --disable-gpu-compositing --disable-software-rasterizer --use-gl=disabled --in-process-gpu --disable-features=ForceSWDCompWhenDCompFallbackRequired'
+```
 
 使用 WebView2 的应用可设置 `DWPROTON_WEBVIEW2_GDI=1`，启用 macOS 对跨进程 WebView2 软件绘制窗口的合成。`DWPROTON_WEBVIEW2_BROWSER_ARGS` 为 WebView2 浏览器主进程追加参数。
 
@@ -46,6 +50,26 @@ export WEBVIEW2_USER_DATA_FOLDER='C:\users\steamuser\AppData\Local\WutheringWave
 export DWPROTON_WEBVIEW2_GDI=1
 export DWPROTON_WEBVIEW2_BROWSER_ARGS='--disable-gpu --disable-gpu-compositing --disable-software-rasterizer --use-gl=disabled --in-process-gpu --disable-features=ForceSWDCompWhenDCompFallbackRequired'
 ```
+
+### 战网登录窗口
+
+在 Heroic 中，将 Windows 版战网安装到该条目使用的 Wine 容器，然后启动这个容器里的 `Battle.net.exe`。如果登录窗口只显示外框，在该条目的「高级」设置中找到「游戏参数（在命令后运行）」，输入以下参数。DWProton macOS 11.0.2 在本机用这组参数显示了战网登录表单。
+
+```text
+--disable-gpu-compositing --from-launcher --in-process-gpu --use-gl=swiftshader
+```
+
+这些参数让战网的内嵌浏览器使用软件合成，游戏仍可使用自己的图形后端。国服验证还使用了 `--detected-region=CN --detected-country=CN`，以及原国服客户端保存的地区和登录地址。迁移旧容器时，检查战网保存的上次登录地区是否仍指向其他区服。
+
+如果战网日志同时报告 `Agent.exe` 的 `0x800B0100` 签名错误，请检查容器中的 `C:\ProgramData\Battle.net\Agent\Agent.exe` 是否完整，并用官方安装程序修复该容器。
+
+### 守望先锋 DX11
+
+如果游戏日志显示 `NVIDIA GeForce 6800` 和 `Selected graphics API is not supported`，可在守望先锋的 Wine 容器中安装同一版本的 64 位 DXVK `d3d11.dll` 和 `dxgi.dll`。在 `HKCU\Software\Wine\AppDefaults\Overwatch.exe\DllOverrides` 中将 `d3d11` 和 `dxgi` 设为 `native,builtin`。
+
+本机的 RTX 5060 使用 NVK 时，还需要在 `_retail_/dxvk.conf` 中设置 `dxvk.enableDescriptorBuffer = False` 才能显示主菜单的背景和图标。已使用 DWProton macOS 11.0.2 从国服战网启动到游戏主菜单。[NVK 的 DXVK 配置说明](https://github.com/HighDelay/nvidia-macos-driver-nvk/tree/main/nvk/wine-macos)
+
+需要通过 GameController 读取相对鼠标位移时，可在该容器的 `HKCU\Software\Wine\AppDefaults\Overwatch.exe\Mac Driver` 中添加字符串 `UseGameControllerMouse`，值设为 `y`。该选项默认关闭。若要恢复 AppKit 的默认输入路径，删除该设置。
 
 ## 从源码构建
 

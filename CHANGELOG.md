@@ -1,5 +1,13 @@
 # 版本更新说明
 
+## 11.0.3
+
+Intel macOS 预览版，继续使用 DWProton 11.0-17 的 Wine 源码。
+
+- NIKKE 启动器可用 `DWPROTON_NIKKE_BROWSER_ARGS` 给 `tbs_browser.exe` 主进程追加软件渲染参数。
+- macOS Wine 驱动新增按应用启用的 `UseGameControllerMouse` 选项，可通过 GameController 读取相对鼠标位移。此选项默认关闭。
+- 补充战网登录窗口和守望先锋 DX11 的 Heroic 配置说明。
+
 ## 11.0.2
 
 Intel macOS 预览版，继续使用 DWProton 11.0-17 的 Wine 源码。Heroic 运行时包为 `dwproton-x64-macos-11.0.2.app`，运行时列表显示发行版本 `11.0.2`。
