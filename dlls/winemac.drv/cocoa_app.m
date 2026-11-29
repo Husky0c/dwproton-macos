@@ -22,6 +22,7 @@
 #import "cocoa_cursorclipping.h"
 #import "cocoa_event.h"
 #import "cocoa_window.h"
+#import <GameController/GameController.h>
 #include <dlfcn.h>
 
 #pragma GCC diagnostic ignored "-Wdeclaration-after-statement"
@@ -107,6 +108,7 @@ static NSString* WineLocalizedString(unsigned int stringID)
 @property (retain, nonatomic) WineWindow* mouseCaptureWindow;
 
     - (void) setupObservations;
+    - (void) setupGameControllerMouse API_AVAILABLE(macos(11.0));
     - (void) applicationDidBecomeActive:(NSNotification *)notification;
 
     static void PerformRequest(void *info);
@@ -188,6 +190,11 @@ static NSString* WineLocalizedString(unsigned int stringID)
             }
 
             [self setupObservations];
+            if (use_game_controller_mouse)
+            {
+                if (@available(macOS 11.0, *))
+                    [self setupGameControllerMouse];
+            }
 
             keyboardType = LMGetKbdType();
 
@@ -199,6 +206,12 @@ static NSString* WineLocalizedString(unsigned int stringID)
 
     - (void) dealloc
     {
+        if (@available(macOS 11.0, *))
+        {
+            for (GCMouse* mouse in gameControllerMice)
+                mouse.mouseInput.mouseMovedHandler = nil;
+        }
+        [gameControllerMice release];
         [windowsBeingDragged release];
         [cursor release];
         [screenFrameCGRects release];
@@ -1338,6 +1351,71 @@ static NSString* WineLocalizedString(unsigned int stringID)
         macdrv_release_event(event);
     }
 
+    - (void) postRawMouseX:(float)x y:(float)y
+    {
+        NSWindow* window = [NSApp keyWindow];
+        if (![NSApp isActive] || ![window isKindOfClass:[WineWindow class]]) return;
+
+        rawMouseDeltaX += x;
+        rawMouseDeltaY -= y;
+        if ((int)rawMouseDeltaX || (int)rawMouseDeltaY)
+        {
+            WineWindow* target = (WineWindow*)window;
+            macdrv_event* event = macdrv_create_event(MOUSE_MOVED_RAW, target);
+            event->mouse_moved.x = (int)rawMouseDeltaX;
+            event->mouse_moved.y = (int)rawMouseDeltaY;
+            event->mouse_moved.time_ms = [self ticksForEventTime:[[NSProcessInfo processInfo] systemUptime]];
+            rawMouseDeltaX -= event->mouse_moved.x;
+            rawMouseDeltaY -= event->mouse_moved.y;
+            [target.queue postEvent:event];
+            macdrv_release_event(event);
+        }
+    }
+
+    - (void) addGameControllerMouse:(GCMouse*)mouse API_AVAILABLE(macos(11.0))
+    {
+        if (!mouse.mouseInput || [gameControllerMice containsObject:mouse]) return;
+
+        mouse.handlerQueue = dispatch_get_main_queue();
+        mouse.mouseInput.mouseMovedHandler = ^(GCMouseInput* input, float x, float y) {
+            (void)input;
+            [[WineApplicationController sharedController] postRawMouseX:x y:y];
+        };
+        [gameControllerMice addObject:mouse];
+    }
+
+    - (void) addGameControllerMouseNotification:(NSNotification*)notification API_AVAILABLE(macos(11.0))
+    {
+        GCMouse* mouse = notification.object;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self addGameControllerMouse:mouse];
+        });
+    }
+
+    - (void) removeGameControllerMouseNotification:(NSNotification*)notification API_AVAILABLE(macos(11.0))
+    {
+        GCMouse* mouse = notification.object;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            mouse.mouseInput.mouseMovedHandler = nil;
+            [gameControllerMice removeObject:mouse];
+            if (![gameControllerMice count])
+                rawMouseDeltaX = rawMouseDeltaY = 0;
+        });
+    }
+
+    - (void) setupGameControllerMouse
+    {
+        NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
+
+        gameControllerMice = [[NSMutableSet alloc] init];
+        [center addObserver:self selector:@selector(addGameControllerMouseNotification:)
+                       name:GCMouseDidConnectNotification object:nil];
+        [center addObserver:self selector:@selector(removeGameControllerMouseNotification:)
+                       name:GCMouseDidDisconnectNotification object:nil];
+        for (GCMouse* mouse in [GCMouse mice])
+            [self addGameControllerMouse:mouse];
+    }
+
     - (void) handleMouseMove:(NSEvent*)anEvent
     {
         WineWindow* targetWindow;
@@ -1471,6 +1549,9 @@ static NSString* WineLocalizedString(unsigned int stringID)
             {
                 event->mouse_moved.time_ms = [self ticksForEventTime:[anEvent timestamp]];
                 event->mouse_moved.drag = drag;
+                /* GCMouse delivers relative raw motion separately from AppKit's cursor updates. */
+                event->mouse_moved.no_raw = [NSApp isActive] && [NSApp keyWindow] == targetWindow &&
+                                            [gameControllerMice count] != 0;
 
                 [targetWindow.queue postEvent:event];
             }
@@ -2223,6 +2304,7 @@ static NSString* WineLocalizedString(unsigned int stringID)
         WineEventQueue* queue;
 
         [self invalidateGotFocusEvents];
+        rawMouseDeltaX = rawMouseDeltaY = 0;
 
         event = macdrv_create_event(APP_DEACTIVATED, nil);
 

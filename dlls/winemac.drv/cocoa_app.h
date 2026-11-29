@@ -66,6 +66,8 @@ enum {
     BOOL forceNextMouseMoveAbsolute;
     double mouseMoveDeltaX, mouseMoveDeltaY;
     NSUInteger unmatchedMouseDowns;
+    NSMutableSet* gameControllerMice;
+    double rawMouseDeltaX, rawMouseDeltaY;
 
     NSTimeInterval lastScrollTime;
     double accumScrollX, accumScrollY;

@@ -8,6 +8,7 @@ UNIX_LIBS    = \
 	-framework Carbon \
 	-framework CoreVideo \
 	-framework Foundation \
+	-weak_framework GameController \
 	-framework IOKit \
 	-framework Metal \
 	-framework OpenGL \

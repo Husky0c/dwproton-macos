@@ -124,6 +124,7 @@ extern bool allow_immovable_windows;
 extern bool use_confinement_cursor_clipping;
 extern bool cursor_clipping_locks_windows;
 extern bool use_precise_scrolling;
+extern bool use_game_controller_mouse;
 extern int gl_surface_mode;
 extern CFDictionaryRef localized_strings;
 extern bool retina_enabled;  /* Whether Retina mode is enabled via registry setting. */
@@ -303,6 +304,7 @@ enum {
     WINDOW_MINIMIZE_REQUESTED,
     WINDOW_RESIZE_ENDED,
     WINDOW_RESTORE_REQUESTED,
+    MOUSE_MOVED_RAW,
     NUM_EVENT_TYPES
 };
 
@@ -362,6 +364,7 @@ typedef struct macdrv_event {
             int             x;
             int             y;
             bool            drag;
+            bool            no_raw;
             unsigned long   time_ms;
         }                                           mouse_moved;
         struct {
