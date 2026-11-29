@@ -682,21 +682,22 @@ static void sync_env_var_to_unix( WCHAR *env, const char *name )
     } else __wine_set_unix_env( name, NULL );
 }
 
-static BOOL is_webview2_executable( const WCHAR *app_name )
+static const WCHAR *get_process_basename( const WCHAR *app_name )
 {
     const WCHAR *separator;
 
     if ((separator = wcsrchr( app_name, '/' ))) app_name = separator + 1;
     if ((separator = wcsrchr( app_name, '\\' ))) app_name = separator + 1;
-    return !_wcsicmp( app_name, L"msedgewebview2.exe" );
+    return app_name;
 }
 
-static USHORT get_webview2_browser_args( const WCHAR *cmd_line, WCHAR *buffer, USHORT size )
+static USHORT get_browser_args( const WCHAR *variable, const WCHAR *cmd_line, WCHAR *buffer, USHORT size )
 {
-    UNICODE_STRING name = RTL_CONSTANT_STRING(L"DWPROTON_WEBVIEW2_BROWSER_ARGS");
+    UNICODE_STRING name;
     UNICODE_STRING value = {0, size - sizeof(WCHAR), buffer};
 
     if (wcsstr( cmd_line, L"--type=" )) return 0;
+    RtlInitUnicodeString( &name, variable );
     if (RtlQueryEnvironmentVariable_U( NULL, &name, &value )) return 0;
     return value.Length / sizeof(WCHAR);
 }
@@ -723,6 +724,7 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR 
     USHORT machine = 0;
     NTSTATUS status;
     BOOL webview2;
+    const WCHAR *basename, *browser_args = NULL;
 
     /* Process the AppName and/or CmdLine to get module name and path */
 
@@ -797,17 +799,22 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR 
     info->hThread = info->hProcess = 0;
     info->dwProcessId = info->dwThreadId = 0;
 
-    if ((webview2 = is_webview2_executable( app_name )))
+    basename = get_process_basename( app_name );
+    webview2 = !_wcsicmp( basename, L"msedgewebview2.exe" );
+    if (webview2) browser_args = L"DWPROTON_WEBVIEW2_BROWSER_ARGS";
+    else if (!_wcsicmp( basename, L"tbs_browser.exe" )) browser_args = L"DWPROTON_NIKKE_BROWSER_ARGS";
+
+    if (browser_args)
     {
-        WCHAR webview_args[2048];
+        WCHAR arguments[2048];
         USHORT length;
 
         /* Append after the host's switches, since Chromium uses the last duplicate. */
-        if ((length = get_webview2_browser_args( tidy_cmdline, webview_args, sizeof(webview_args) )))
+        if ((length = get_browser_args( browser_args, tidy_cmdline, arguments, sizeof(arguments) )))
         {
             SIZE_T offset = lstrlenW( tidy_cmdline );
             SIZE_T count = offset + length + 2;
-            WCHAR *webview_cmdline;
+            WCHAR *browser_cmdline;
 
             if (count > USHRT_MAX / sizeof(WCHAR))
             {
@@ -815,18 +822,18 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR 
                 status = STATUS_NAME_TOO_LONG;
                 goto done;
             }
-            if (!(webview_cmdline = HeapAlloc( GetProcessHeap(), 0, count * sizeof(WCHAR) )))
+            if (!(browser_cmdline = HeapAlloc( GetProcessHeap(), 0, count * sizeof(WCHAR) )))
             {
                 HeapFree( GetProcessHeap(), 0, orig_app_name );
                 status = STATUS_NO_MEMORY;
                 goto done;
             }
-            memcpy( webview_cmdline, tidy_cmdline, offset * sizeof(WCHAR) );
-            webview_cmdline[offset++] = ' ';
-            memcpy( webview_cmdline + offset, webview_args, length * sizeof(WCHAR) );
-            webview_cmdline[offset + length] = 0;
+            memcpy( browser_cmdline, tidy_cmdline, offset * sizeof(WCHAR) );
+            browser_cmdline[offset++] = ' ';
+            memcpy( browser_cmdline + offset, arguments, length * sizeof(WCHAR) );
+            browser_cmdline[offset + length] = 0;
             if (tidy_cmdline != cmd_line) HeapFree( GetProcessHeap(), 0, tidy_cmdline );
-            tidy_cmdline = webview_cmdline;
+            tidy_cmdline = browser_cmdline;
         }
     }
 
