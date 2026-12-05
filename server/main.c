@@ -43,6 +43,7 @@
 #include "security.h"
 
 #include "fsync.h"
+#include "msync.h"
 
 /* command-line options */
 int debug_level = 0;
@@ -261,6 +262,7 @@ int main( int argc, char *argv[] )
 
     sock_init();
     open_master_socket();
+    msync_init();
 
     if (do_fsync())
         fsync_init();

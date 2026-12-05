@@ -1,5 +1,9 @@
 # 版本更新说明
 
+## 11.0.4
+
+- 新增 macOS MSync 后端，可在 Heroic 的游戏环境变量中设置 `WINEMSYNC=1` 启用。默认关闭。
+
 ## 11.0.3
 
 Intel macOS 预览版，继续使用 DWProton 11.0-17 的 Wine 源码。

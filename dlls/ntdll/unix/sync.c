@@ -75,6 +75,7 @@
 #include "unix_private.h"
 
 #include "fsync.h"
+#include "msync.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(sync);
 
@@ -314,7 +315,7 @@ static unsigned int validate_open_object_attributes( const OBJECT_ATTRIBUTES *at
 
 #ifdef NTSYNC_IOC_EVENT_READ
 
-static NTSTATUS linux_release_semaphore_obj( int obj, ULONG count, ULONG *prev_count )
+static NTSTATUS inproc_release_semaphore_obj( int obj, ULONG count, ULONG *prev_count )
 {
     if (ioctl( obj, NTSYNC_IOC_SEM_RELEASE, &count ) < 0)
     {
@@ -325,7 +326,7 @@ static NTSTATUS linux_release_semaphore_obj( int obj, ULONG count, ULONG *prev_c
     return STATUS_SUCCESS;
 }
 
-static NTSTATUS linux_query_semaphore_obj( int obj, SEMAPHORE_BASIC_INFORMATION *info )
+static NTSTATUS inproc_query_semaphore_obj( int obj, SEMAPHORE_BASIC_INFORMATION *info )
 {
     struct ntsync_sem_args args = {0};
     if (ioctl( obj, NTSYNC_IOC_SEM_READ, &args ) < 0) return errno_to_status( errno );
@@ -334,7 +335,7 @@ static NTSTATUS linux_query_semaphore_obj( int obj, SEMAPHORE_BASIC_INFORMATION 
     return STATUS_SUCCESS;
 }
 
-static NTSTATUS linux_set_event_obj( int obj, LONG *prev_state )
+static NTSTATUS inproc_set_event_obj( int obj, LONG *prev_state )
 {
     __u32 prev;
     if (ioctl( obj, NTSYNC_IOC_EVENT_SET, &prev ) < 0) return errno_to_status( errno );
@@ -342,7 +343,7 @@ static NTSTATUS linux_set_event_obj( int obj, LONG *prev_state )
     return STATUS_SUCCESS;
 }
 
-static NTSTATUS linux_reset_event_obj( int obj, LONG *prev_state )
+static NTSTATUS inproc_reset_event_obj( int obj, LONG *prev_state )
 {
     __u32 prev;
     if (ioctl( obj, NTSYNC_IOC_EVENT_RESET, &prev ) < 0) return errno_to_status( errno );
@@ -350,7 +351,7 @@ static NTSTATUS linux_reset_event_obj( int obj, LONG *prev_state )
     return STATUS_SUCCESS;
 }
 
-static NTSTATUS linux_pulse_event_obj( int obj, LONG *prev_state )
+static NTSTATUS inproc_pulse_event_obj( int obj, LONG *prev_state )
 {
     __u32 prev;
     if (ioctl( obj, NTSYNC_IOC_EVENT_PULSE, &prev ) < 0) return errno_to_status( errno );
@@ -358,7 +359,7 @@ static NTSTATUS linux_pulse_event_obj( int obj, LONG *prev_state )
     return STATUS_SUCCESS;
 }
 
-static NTSTATUS linux_query_event_obj( int obj, EVENT_BASIC_INFORMATION *info )
+static NTSTATUS inproc_query_event_obj( int obj, EVENT_BASIC_INFORMATION *info )
 {
     struct ntsync_event_args args = {0};
     if (ioctl( obj, NTSYNC_IOC_EVENT_READ, &args ) < 0) return errno_to_status( errno );
@@ -367,7 +368,7 @@ static NTSTATUS linux_query_event_obj( int obj, EVENT_BASIC_INFORMATION *info )
     return STATUS_SUCCESS;
 }
 
-static NTSTATUS linux_release_mutex_obj( int obj, LONG *prev_count )
+static NTSTATUS inproc_release_mutex_obj( int obj, LONG *prev_count )
 {
     struct ntsync_mutex_args args = {.owner = GetCurrentThreadId()};
     if (ioctl( obj, NTSYNC_IOC_MUTEX_UNLOCK, &args ) < 0)
@@ -380,7 +381,7 @@ static NTSTATUS linux_release_mutex_obj( int obj, LONG *prev_count )
     return STATUS_SUCCESS;
 }
 
-static NTSTATUS linux_query_mutex_obj( int obj, MUTANT_BASIC_INFORMATION *info )
+static NTSTATUS inproc_query_mutex_obj( int obj, MUTANT_BASIC_INFORMATION *info )
 {
     struct ntsync_mutex_args args = {0};
     if (ioctl( obj, NTSYNC_IOC_MUTEX_READ, &args ) < 0)
@@ -400,7 +401,7 @@ static NTSTATUS linux_query_mutex_obj( int obj, MUTANT_BASIC_INFORMATION *info )
     return STATUS_SUCCESS;
 }
 
-static NTSTATUS linux_wait_objs( int device, DWORD count, const int *objs, WAIT_TYPE type,
+static NTSTATUS inproc_wait_objs( int device, DWORD count, const int *objs, WAIT_TYPE type,
                                  int alert_fd, const LARGE_INTEGER *timeout )
 {
     struct ntsync_wait_args args = {0};
@@ -453,49 +454,96 @@ static NTSTATUS linux_wait_objs( int device, DWORD count, const int *objs, WAIT_
     return errno_to_status( errno );
 }
 
+#elif defined(__APPLE__)
+
+static NTSTATUS inproc_release_semaphore_obj( int obj, ULONG count, ULONG *prev_count )
+{
+    return msync_release_semaphore_obj( obj, count, prev_count );
+}
+
+static NTSTATUS inproc_query_semaphore_obj( int obj, SEMAPHORE_BASIC_INFORMATION *info )
+{
+    return msync_query_semaphore_obj( obj, info );
+}
+
+static NTSTATUS inproc_set_event_obj( int obj, LONG *prev_state )
+{
+    return msync_set_event_obj( obj, prev_state );
+}
+
+static NTSTATUS inproc_reset_event_obj( int obj, LONG *prev_state )
+{
+    return msync_reset_event_obj( obj, prev_state );
+}
+
+static NTSTATUS inproc_pulse_event_obj( int obj, LONG *prev_state )
+{
+    return msync_pulse_event_obj( obj, prev_state );
+}
+
+static NTSTATUS inproc_query_event_obj( int obj, EVENT_BASIC_INFORMATION *info )
+{
+    return msync_query_event_obj( obj, info );
+}
+
+static NTSTATUS inproc_release_mutex_obj( int obj, LONG *prev_count )
+{
+    return msync_release_mutex_obj( obj, prev_count );
+}
+
+static NTSTATUS inproc_query_mutex_obj( int obj, MUTANT_BASIC_INFORMATION *info )
+{
+    return msync_query_mutex_obj( obj, info );
+}
+
+static NTSTATUS inproc_wait_objs( int device, DWORD count, const int *objs, WAIT_TYPE type, int alert_fd, const LARGE_INTEGER *timeout )
+{
+    return msync_wait_objs( count, objs, type != WaitAll, alert_fd, timeout );
+}
+
 #else /* NTSYNC_IOC_EVENT_READ */
 
-static NTSTATUS linux_release_semaphore_obj( int obj, ULONG count, ULONG *prev_count )
+static NTSTATUS inproc_release_semaphore_obj( int obj, ULONG count, ULONG *prev_count )
 {
     return STATUS_NOT_IMPLEMENTED;
 }
 
-static NTSTATUS linux_query_semaphore_obj( int obj, SEMAPHORE_BASIC_INFORMATION *info )
+static NTSTATUS inproc_query_semaphore_obj( int obj, SEMAPHORE_BASIC_INFORMATION *info )
 {
     return STATUS_NOT_IMPLEMENTED;
 }
 
-static NTSTATUS linux_set_event_obj( int obj, LONG *prev_state )
+static NTSTATUS inproc_set_event_obj( int obj, LONG *prev_state )
 {
     return STATUS_NOT_IMPLEMENTED;
 }
 
-static NTSTATUS linux_reset_event_obj( int obj, LONG *prev_state )
+static NTSTATUS inproc_reset_event_obj( int obj, LONG *prev_state )
 {
     return STATUS_NOT_IMPLEMENTED;
 }
 
-static NTSTATUS linux_pulse_event_obj( int obj, LONG *prev_state )
+static NTSTATUS inproc_pulse_event_obj( int obj, LONG *prev_state )
 {
     return STATUS_NOT_IMPLEMENTED;
 }
 
-static NTSTATUS linux_query_event_obj( int obj, EVENT_BASIC_INFORMATION *info )
+static NTSTATUS inproc_query_event_obj( int obj, EVENT_BASIC_INFORMATION *info )
 {
     return STATUS_NOT_IMPLEMENTED;
 }
 
-static NTSTATUS linux_release_mutex_obj( int obj, LONG *prev_count )
+static NTSTATUS inproc_release_mutex_obj( int obj, LONG *prev_count )
 {
     return STATUS_NOT_IMPLEMENTED;
 }
 
-static NTSTATUS linux_query_mutex_obj( int obj, MUTANT_BASIC_INFORMATION *info )
+static NTSTATUS inproc_query_mutex_obj( int obj, MUTANT_BASIC_INFORMATION *info )
 {
     return STATUS_NOT_IMPLEMENTED;
 }
 
-static NTSTATUS linux_wait_objs( int device, DWORD count, const int *objs, WAIT_TYPE type,
+static NTSTATUS inproc_wait_objs( int device, DWORD count, const int *objs, WAIT_TYPE type,
                                  int alert_fd, const LARGE_INTEGER *timeout )
 {
     return STATUS_NOT_IMPLEMENTED;
@@ -638,7 +686,11 @@ static void release_inproc_sync( struct inproc_sync *sync )
     LONG ref = InterlockedDecrement( &sync->refcount );
 
     assert( ref >= 0 );
-    if (!ref) close( fd );
+    if (!ref)
+    {
+        if (inproc_device_fd == MSYNC_USED_BY_SERVER) msync_close( fd );
+        else close( fd );
+    }
 }
 
 static struct inproc_sync *get_cached_inproc_sync( HANDLE handle )
@@ -677,10 +729,14 @@ static NTSTATUS get_server_inproc_sync( HANDLE handle, struct inproc_sync *sync 
         req->handle = wine_server_obj_handle( handle );
         if (!(ret = wine_server_call( req )))
         {
-            obj_handle_t fd_handle;
             sync->refcount = 1;
-            sync->fd = wine_server_receive_fd( &fd_handle );
-            assert( wine_server_ptr_handle(fd_handle) == handle );
+            if (inproc_device_fd == MSYNC_USED_BY_SERVER) sync->fd = reply->shm_idx;
+            else
+            {
+                obj_handle_t fd_handle;
+                sync->fd = wine_server_receive_fd( &fd_handle );
+                assert( wine_server_ptr_handle( fd_handle ) == handle );
+            }
             sync->access = reply->access;
             sync->type = reply->type;
             sync->closed = 0;
@@ -791,7 +847,7 @@ static NTSTATUS inproc_release_semaphore( HANDLE handle, ULONG count, ULONG *pre
 
     if (inproc_device_fd < 0) return STATUS_NOT_IMPLEMENTED;
     if ((ret = get_inproc_sync( handle, INPROC_SYNC_SEMAPHORE, SEMAPHORE_MODIFY_STATE, &stack, &sync ))) return ret;
-    ret = linux_release_semaphore_obj( sync->fd, count, prev_count );
+    ret = inproc_release_semaphore_obj( sync->fd, count, prev_count );
     release_inproc_sync( sync );
     return ret;
 }
@@ -805,7 +861,7 @@ static NTSTATUS inproc_query_semaphore( HANDLE handle, SEMAPHORE_BASIC_INFORMATI
 
     if (inproc_device_fd < 0) return STATUS_NOT_IMPLEMENTED;
     if ((ret = get_inproc_sync( handle, INPROC_SYNC_SEMAPHORE, SEMAPHORE_QUERY_STATE, &stack, &sync ))) return ret;
-    ret = linux_query_semaphore_obj( sync->fd, info );
+    ret = inproc_query_semaphore_obj( sync->fd, info );
     release_inproc_sync( sync );
     return ret;
 }
@@ -819,7 +875,7 @@ static NTSTATUS inproc_set_event( HANDLE handle, LONG *prev_state )
 
     if (inproc_device_fd < 0) return STATUS_NOT_IMPLEMENTED;
     if ((ret = get_inproc_sync( handle, INPROC_SYNC_EVENT, EVENT_MODIFY_STATE, &stack, &sync ))) return ret;
-    ret = linux_set_event_obj( sync->fd, prev_state );
+    ret = inproc_set_event_obj( sync->fd, prev_state );
     release_inproc_sync( sync );
     return ret;
 }
@@ -833,7 +889,7 @@ static NTSTATUS inproc_reset_event( HANDLE handle, LONG *prev_state )
 
     if (inproc_device_fd < 0) return STATUS_NOT_IMPLEMENTED;
     if ((ret = get_inproc_sync( handle, INPROC_SYNC_EVENT, EVENT_MODIFY_STATE, &stack, &sync ))) return ret;
-    ret = linux_reset_event_obj( sync->fd, prev_state );
+    ret = inproc_reset_event_obj( sync->fd, prev_state );
     release_inproc_sync( sync );
     return ret;
 }
@@ -847,7 +903,7 @@ static NTSTATUS inproc_pulse_event( HANDLE handle, LONG *prev_state )
 
     if (inproc_device_fd < 0) return STATUS_NOT_IMPLEMENTED;
     if ((ret = get_inproc_sync( handle, INPROC_SYNC_EVENT, EVENT_MODIFY_STATE, &stack, &sync ))) return ret;
-    ret = linux_pulse_event_obj( sync->fd, prev_state );
+    ret = inproc_pulse_event_obj( sync->fd, prev_state );
     release_inproc_sync( sync );
     return ret;
 }
@@ -861,7 +917,7 @@ static NTSTATUS inproc_query_event( HANDLE handle, EVENT_BASIC_INFORMATION *info
 
     if (inproc_device_fd < 0) return STATUS_NOT_IMPLEMENTED;
     if ((ret = get_inproc_sync( handle, INPROC_SYNC_EVENT, EVENT_QUERY_STATE, &stack, &sync ))) return ret;
-    ret = linux_query_event_obj( sync->fd, info );
+    ret = inproc_query_event_obj( sync->fd, info );
     release_inproc_sync( sync );
     return ret;
 }
@@ -875,7 +931,7 @@ static NTSTATUS inproc_release_mutex( HANDLE handle, LONG *prev_count )
 
     if (inproc_device_fd < 0) return STATUS_NOT_IMPLEMENTED;
     if ((ret = get_inproc_sync( handle, INPROC_SYNC_MUTEX, 0, &stack, &sync ))) return ret;
-    ret = linux_release_mutex_obj( sync->fd, prev_count );
+    ret = inproc_release_mutex_obj( sync->fd, prev_count );
     release_inproc_sync( sync );
     return ret;
 }
@@ -889,7 +945,7 @@ static NTSTATUS inproc_query_mutex( HANDLE handle, MUTANT_BASIC_INFORMATION *inf
 
     if (inproc_device_fd < 0) return STATUS_NOT_IMPLEMENTED;
     if ((ret = get_inproc_sync( handle, INPROC_SYNC_MUTEX, MUTANT_QUERY_STATE, &stack, &sync ))) return ret;
-    ret = linux_query_mutex_obj( sync->fd, info );
+    ret = inproc_query_mutex_obj( sync->fd, info );
     release_inproc_sync( sync );
     return ret;
 }
@@ -909,7 +965,8 @@ int get_inproc_alert_fd(void)
         {
             if (!server_call_unlocked( req ))
             {
-                if (do_fsync()) data->alert_fd = fd = reply->fsync_shm_idx;
+                if (do_fsync() || inproc_device_fd == MSYNC_USED_BY_SERVER)
+                    data->alert_fd = fd = reply->shm_idx;
                 else
                 {
                     data->alert_fd = fd = wine_server_receive_fd( &token );
@@ -949,7 +1006,7 @@ static NTSTATUS inproc_wait( DWORD count, const HANDLE *handles, WAIT_TYPE type,
     }
 
     if (alertable) alert_fd = get_inproc_alert_fd();
-    ret = linux_wait_objs( inproc_device_fd, count, objs, type, alert_fd, timeout );
+    ret = inproc_wait_objs( inproc_device_fd, count, objs, type, alert_fd, timeout );
 
     while (count--) release_inproc_sync( syncs[count] );
     return ret;
@@ -973,16 +1030,16 @@ static NTSTATUS inproc_signal_and_wait( HANDLE signal, HANDLE wait,
 
     switch (signal_sync->type)
     {
-    case INPROC_SYNC_EVENT:     ret = linux_set_event_obj( signal_sync->fd, NULL ); break;
-    case INPROC_SYNC_MUTEX:     ret = linux_release_mutex_obj( signal_sync->fd, NULL ); break;
-    case INPROC_SYNC_SEMAPHORE: ret = linux_release_semaphore_obj( signal_sync->fd, 1, NULL ); break;
+    case INPROC_SYNC_EVENT:     ret = inproc_set_event_obj( signal_sync->fd, NULL ); break;
+    case INPROC_SYNC_MUTEX:     ret = inproc_release_mutex_obj( signal_sync->fd, NULL ); break;
+    case INPROC_SYNC_SEMAPHORE: ret = inproc_release_semaphore_obj( signal_sync->fd, 1, NULL ); break;
     default: assert( 0 ); break;
     }
 
     if (!ret)
     {
         if (alertable) alert_fd = get_inproc_alert_fd();
-        ret = linux_wait_objs( inproc_device_fd, 1, &wait_sync->fd, WaitAny, alert_fd, timeout );
+        ret = inproc_wait_objs( inproc_device_fd, 1, &wait_sync->fd, WaitAny, alert_fd, timeout );
     }
 
     release_inproc_sync( wait_sync );

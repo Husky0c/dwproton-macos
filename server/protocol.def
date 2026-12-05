@@ -4285,7 +4285,7 @@ enum inproc_sync_type
 @REPLY
     int           type;         /* inproc sync type */
     unsigned int access;        /* handle access rights */
-    unsigned int fsync_shm_idx;
+    unsigned int shm_idx;
 @END
 
 
@@ -4293,7 +4293,7 @@ enum inproc_sync_type
 @REQ(get_inproc_alert_fd)
 @REPLY
     obj_handle_t handle;        /* alert fd is in flight with this handle */
-    unsigned int fsync_shm_idx;
+    unsigned int shm_idx;
 @END
 
 
@@ -4391,6 +4391,7 @@ enum inproc_sync_type
 /* fsync definitions */
 #define FSYNC_SHM_PAGE_SIZE 0x10000
 #define FSYNC_USED_BY_SERVER 0x7eadfeef
+#define MSYNC_USED_BY_SERVER 0x7eadfeee
 
 enum fsync_type
 {

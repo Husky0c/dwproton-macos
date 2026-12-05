@@ -14,4 +14,4 @@ sh package-macos.sh "$PWD/out/wine-build/stage/opt/dwproton-macos" "$PWD/out/dep
 
 `build.sh` generates the Wine configure script and builds the checked-out source in the output directory you supply. Use a new output directory for each build. `JOBS` sets the compilation parallelism and defaults to eight. The installed Wine runtime is in `out/wine-build/stage/opt/dwproton-macos` and can be moved as a directory. When a Windows application requests Vulkan, Wine uses the installed 1401 NVIDIA Vulkan runtime.
 
-`package-macos.sh` reads the macOS release version from `MACOS_VERSION` and generates `out/dwproton-x64-macos-11.0.3.app` for Heroic. The Wine CLI reports the upstream Wine version from `VERSION`.
+`package-macos.sh` reads the macOS release version from `MACOS_VERSION` and generates `out/dwproton-x64-macos-11.0.4.app` for Heroic. The Wine CLI reports the upstream Wine version from `VERSION`.

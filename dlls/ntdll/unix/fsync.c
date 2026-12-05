@@ -400,7 +400,7 @@ static NTSTATUS get_object( HANDLE handle, struct fsync *obj )
         req->handle = wine_server_obj_handle( handle );
         if (!(ret = wine_server_call( req )))
         {
-            shm_idx = reply->fsync_shm_idx;
+            shm_idx = reply->shm_idx;
             type = reply->type;
         }
     }

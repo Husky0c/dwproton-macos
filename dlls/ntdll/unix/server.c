@@ -86,6 +86,7 @@
 #include "ddk/wdm.h"
 
 #include "fsync.h"
+#include "msync.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(server);
 WINE_DECLARE_DEBUG_CHANNEL(syscall);
@@ -1750,6 +1751,8 @@ size_t server_init_process(void)
                 inproc_device_fd = FSYNC_USED_BY_SERVER;
                 fsync_init( pid );
             }
+            else if (reply->inproc_device == MSYNC_USED_BY_SERVER)
+                inproc_device_fd = MSYNC_USED_BY_SERVER;
             else if (reply->inproc_device)
             {
                 inproc_device_fd = wine_server_receive_fd( &handle );
@@ -1760,6 +1763,7 @@ size_t server_init_process(void)
     SERVER_END_REQ;
 
     if (ret) server_protocol_error( "init_first_thread failed with status %x\n", ret );
+    msync_init();
 
     if (!supported_machines_count)
         fatal_error( "'%s' is a 64-bit installation, it cannot be used with a 32-bit wineserver.\n",

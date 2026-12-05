@@ -10,24 +10,34 @@ DWProton macOS 是面向 Intel macOS 的 Wine 运行时，基于 DWProton 11.0-1
 
 ## 安装
 
-1. 下载 `dwproton-x64-macos-11.0.3.tar.gz` 和 `SHA256SUMS`。[预览版下载](https://github.com/Husky0c/dwproton-macos/releases) · [版本说明](CHANGELOG.md)
+1. 下载 `dwproton-x64-macos-11.0.4.tar.gz` 和 `SHA256SUMS`。[预览版下载](https://github.com/Husky0c/dwproton-macos/releases) · [版本说明](CHANGELOG.md)
 2. 在下载目录校验并解压。
 
    ```sh
    shasum -a 256 -c --ignore-missing SHA256SUMS &&
-     tar -xzf dwproton-x64-macos-11.0.3.tar.gz
+     tar -xzf dwproton-x64-macos-11.0.4.tar.gz
    ```
 
-3. 将解压得到的 `dwproton-x64-macos-11.0.3.app` 放入 `~/Library/Application Support/heroic/tools/wine/`。
-4. 重启 Heroic，在游戏设置的 Wine 版本中选择 **DWProton macOS x64 - 11.0.3**。
+3. 将解压得到的 `dwproton-x64-macos-11.0.4.app` 放入 `~/Library/Application Support/heroic/tools/wine/`。
+4. 重启 Heroic，在游戏设置的 Wine 版本中选择 **DWProton macOS x64 - 11.0.4**。
 
 安装后可从终端检查运行时版本。
 
 ```sh
-"$HOME/Library/Application Support/heroic/tools/wine/dwproton-x64-macos-11.0.3.app/Contents/Resources/wine/bin/wine" --version
+"$HOME/Library/Application Support/heroic/tools/wine/dwproton-x64-macos-11.0.4.app/Contents/Resources/wine/bin/wine" --version
 ```
 
-Heroic 显示 macOS 发行版本 `11.0.3`，`wine --version` 显示上游 Wine 版本 `11.0`。
+Heroic 显示 macOS 发行版本 `11.0.4`，`wine --version` 显示上游 Wine 版本 `11.0`。
+
+## MSync
+
+在 Heroic 的游戏环境变量里添加 `WINEMSYNC=1`，即可启用 macOS 的 Mach 同步后端。MSync 默认关闭。切换设置前，先退出同一 Wine 容器里的所有程序并停止该容器的 wineserver。启动日志出现 `msync: up and running.` 表示已启用。
+
+命令行可对目标容器执行以下命令，再用所需的 `WINEMSYNC` 设置启动程序。
+
+```sh
+WINEPREFIX=/path/to/prefix /path/to/dwproton-x64-macos-11.0.4.app/Contents/Resources/wine/bin/wineserver -k
+```
 
 ## 兼容性
 

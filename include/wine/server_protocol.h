@@ -6168,7 +6168,7 @@ struct get_inproc_sync_fd_reply
     struct reply_header __header;
     int           type;
     unsigned int access;
-    unsigned int fsync_shm_idx;
+    unsigned int shm_idx;
     char __pad_20[4];
 };
 
@@ -6183,7 +6183,7 @@ struct get_inproc_alert_fd_reply
 {
     struct reply_header __header;
     obj_handle_t handle;
-    unsigned int fsync_shm_idx;
+    unsigned int shm_idx;
 };
 
 
@@ -6332,6 +6332,7 @@ struct d3dkmt_mutex_release_reply
 
 #define FSYNC_SHM_PAGE_SIZE 0x10000
 #define FSYNC_USED_BY_SERVER 0x7eadfeef
+#define MSYNC_USED_BY_SERVER 0x7eadfeee
 
 enum fsync_type
 {
@@ -7319,6 +7320,6 @@ union generic_reply
     struct fsync_free_shm_idx_reply fsync_free_shm_idx_reply;
 };
 
-#define SERVER_PROTOCOL_VERSION 934
+#define SERVER_PROTOCOL_VERSION 935
 
 #endif /* __WINE_WINE_SERVER_PROTOCOL_H */
