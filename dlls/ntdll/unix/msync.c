@@ -469,7 +469,7 @@ static void *request_shm_from_server( int entry, int tid )
     if (kr != KERN_SUCCESS)
     {
         ERR( "Failed to insert right into reply port: %s\n", mach_error_string( kr ) );
-        mach_port_destroy( mach_task_self(), reply_port );
+        mach_port_mod_refs( mach_task_self(), reply_port, MACH_PORT_RIGHT_RECEIVE, -1 );
         return NULL;
     }
 
@@ -506,7 +506,8 @@ static void *request_shm_from_server( int entry, int tid )
         mach_port_deallocate( mach_task_self(), receive_message.descriptor.name );
     }
 
-    mach_port_destroy( mach_task_self(), reply_port );
+    mach_port_deallocate( mach_task_self(), reply_port );
+    mach_port_mod_refs( mach_task_self(), reply_port, MACH_PORT_RIGHT_RECEIVE, -1 );
     return (void *)map_address;
 }
 
@@ -945,6 +946,7 @@ NTSTATUS msync_wait_objs( const DWORD count, const int *objs, BOOLEAN wait_any,
          * signaled. In either case anyone who tries to wait on A or B will be
          * waiting for an instant while we put things back. */
 
+        int mutex_owners[MAXIMUM_WAIT_OBJECTS];
         NTSTATUS status = STATUS_SUCCESS;
 
         while (1)
@@ -1020,6 +1022,7 @@ tryagain:
                 {
                     struct mutex *mutex = (struct mutex *)objs_shm[i];
                     int tid = __atomic_load_n( &mutex->tid, __ATOMIC_SEQ_CST );
+                    mutex_owners[i] = tid;
                     if (tid == current_tid)
                         break;
                     if (tid && tid != ~0)
@@ -1083,16 +1086,18 @@ tooslow:
                 case MSYNC_MUTEX:
                 {
                     struct mutex *mutex = (struct mutex *)objs_shm[i];
-                    /* HACK: This won't do the right thing with abandoned
-                     * mutexes, but fixing it is probably more trouble than
-                     * it's worth. */
-                    __atomic_store_n( &mutex->tid, 0, __ATOMIC_SEQ_CST );
+                    if (mutex_owners[i] != current_tid)
+                    {
+                        __atomic_store_n( &mutex->tid, mutex_owners[i], __ATOMIC_SEQ_CST );
+                        signal_all( mutex, objs[i] );
+                    }
                     break;
                 }
                 case MSYNC_SEMAPHORE:
                 {
                     struct semaphore *semaphore = (struct semaphore *)objs_shm[i];
                     __sync_fetch_and_add( &semaphore->count, 1 );
+                    signal_all( semaphore, objs[i] );
                     break;
                 }
                 case MSYNC_AUTO_EVENT:
@@ -1100,6 +1105,7 @@ tooslow:
                 {
                     struct event *event = (struct event *)objs_shm[i];
                     __atomic_store_n( &event->signaled, 1, __ATOMIC_SEQ_CST );
+                    signal_all( event, objs[i] );
                     break;
                 }
                 default:
