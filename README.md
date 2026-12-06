@@ -10,24 +10,24 @@ DWProton macOS 是面向 Intel macOS 的 Wine 运行时，基于 DWProton 11.0-1
 
 ## 安装
 
-1. 下载 `dwproton-x64-macos-11.0.4.tar.gz` 和 `SHA256SUMS`。[预览版下载](https://github.com/Husky0c/dwproton-macos/releases) · [版本说明](CHANGELOG.md)
+1. 下载 `dwproton-x64-macos-11.0.5.tar.gz` 和 `SHA256SUMS`。[预览版下载](https://github.com/Husky0c/dwproton-macos/releases) · [版本说明](CHANGELOG.md)
 2. 在下载目录校验并解压。
 
    ```sh
    shasum -a 256 -c --ignore-missing SHA256SUMS &&
-     tar -xzf dwproton-x64-macos-11.0.4.tar.gz
+     tar -xzf dwproton-x64-macos-11.0.5.tar.gz
    ```
 
-3. 将解压得到的 `dwproton-x64-macos-11.0.4.app` 放入 `~/Library/Application Support/heroic/tools/wine/`。
-4. 重启 Heroic，在游戏设置的 Wine 版本中选择 **DWProton macOS x64 - 11.0.4**。
+3. 将解压得到的 `dwproton-x64-macos-11.0.5.app` 放入 `~/Library/Application Support/heroic/tools/wine/`。
+4. 重启 Heroic，在游戏设置的 Wine 版本中选择 **DWProton macOS x64 - 11.0.5**。
 
 安装后可从终端检查运行时版本。
 
 ```sh
-"$HOME/Library/Application Support/heroic/tools/wine/dwproton-x64-macos-11.0.4.app/Contents/Resources/wine/bin/wine" --version
+"$HOME/Library/Application Support/heroic/tools/wine/dwproton-x64-macos-11.0.5.app/Contents/Resources/wine/bin/wine" --version
 ```
 
-Heroic 显示 macOS 发行版本 `11.0.4`，`wine --version` 显示上游 Wine 版本 `11.0`。
+Heroic 显示 macOS 发行版本 `11.0.5`。从发行标签构建的 `wine --version` 显示 `v11.0.5 (CachyOS)`，Wine 基线版本为 `11.0`。
 
 ## MSync
 
@@ -36,14 +36,14 @@ Heroic 显示 macOS 发行版本 `11.0.4`，`wine --version` 显示上游 Wine �
 命令行可对目标容器执行以下命令，再用所需的 `WINEMSYNC` 设置启动程序。
 
 ```sh
-WINEPREFIX=/path/to/prefix /path/to/dwproton-x64-macos-11.0.4.app/Contents/Resources/wine/bin/wineserver -k
+WINEPREFIX=/path/to/prefix /path/to/dwproton-x64-macos-11.0.5.app/Contents/Resources/wine/bin/wineserver -k
 ```
 
 ## 兼容性
 
 验证环境为 macOS 26.7.3、Intel Core i5-12600KF 和 NVIDIA GeForce RTX 5060。主分支构建通过了 32 位和 64 位 Windows 程序的基础运行测试。Apple Silicon 和其他显卡的兼容性待验证。
 
-NIKKE 已在开发构建中通过官方启动器进入大厅。测试时在游戏的 Wine 容器中单独配置了 DXVK。标题背景视频仍有解码错误。若官方启动器的内嵌浏览器无法显示，可在 Heroic 的 NIKKE 条目中设置以下环境变量。
+NIKKE 已在开发构建中通过官方启动器进入大厅。测试时在游戏的 Wine 容器中单独配置了 DXVK。运行时内置 FFmpeg 和 GStreamer，支持登录和招募页面使用的 H.264 MP4 背景视频。若官方启动器的内嵌浏览器无法显示，可在 Heroic 的 NIKKE 条目中设置以下环境变量。
 
 ```sh
 export DWPROTON_NIKKE_BROWSER_ARGS='--disable-gpu --disable-gpu-compositing --disable-software-rasterizer --use-gl=disabled --in-process-gpu --disable-features=ForceSWDCompWhenDCompFallbackRequired'

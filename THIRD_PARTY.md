@@ -13,3 +13,9 @@ The binary distribution contains these runtime libraries. The source archive con
 | Nettle and Hogweed | 4.0 | [Nettle](https://www.lysator.liu.se/~nisse/nettle/) |
 | libtasn1 | 4.21.0 | [GNU libtasn1](https://www.gnu.org/software/libtasn1/) |
 | GnuTLS | 3.8.14 | [GnuTLS](https://www.gnutls.org/) |
+| FFmpeg (LGPL build) | 8.1.4 | [FFmpeg source archive](https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz) |
+| GStreamer and selected plug-ins | 1.28.9 | [GStreamer source](https://github.com/GStreamer/gstreamer/tree/1.28.9) |
+| GLib | 2.86.3 | [GLib](https://gitlab.gnome.org/GNOME/glib) |
+| libffi (Meson port) | 3.2.9999.5 | [libffi Meson port](https://gitlab.freedesktop.org/gstreamer/meson-ports/libffi) |
+| PCRE2 | 10.47 | [PCRE2](https://github.com/PCRE2Project/pcre2) |
+| proxy-libintl | 0.5 | [proxy-libintl](https://github.com/frida/proxy-libintl) |

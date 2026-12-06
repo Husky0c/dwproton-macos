@@ -1,5 +1,9 @@
 # 版本更新说明
 
+## 11.0.5
+
+- 内置 FFmpeg 和 GStreamer 媒体组件，支持 NIKKE 登录和招募背景使用的 H.264 MP4 视频。
+
 ## 11.0.4
 
 - 新增 macOS MSync 后端，可在 Heroic 的游戏环境变量中设置 `WINEMSYNC=1` 启用。默认关闭。

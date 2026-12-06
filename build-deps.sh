@@ -7,6 +7,7 @@ if [ "$#" -ne 2 ]; then
 fi
 
 archives=$(CDPATH= cd -- "$1" && pwd)
+source=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 mkdir -p "$2"
 out=$(CDPATH= cd -- "$2" && pwd)
 mkdir "$out/sources"
@@ -48,3 +49,5 @@ build gnutls-3.8.14 --prefix="$tls" --enable-shared --disable-static --disable-c
     --disable-tools --disable-tests --disable-doc --without-p11-kit --disable-libdane \
     --without-idn --without-brotli --without-zstd --disable-nls --with-included-unistring \
     --with-default-trust-store-file=/etc/ssl/cert.pem --with-system-priority-file=/etc/gnutls/config
+
+sh "$source/build-media.sh" "$archives" "$out"

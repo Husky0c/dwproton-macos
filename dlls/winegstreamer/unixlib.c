@@ -27,6 +27,9 @@
 #include <assert.h>
 #include <stdarg.h>
 #include <stdio.h>
+#ifdef __APPLE__
+#include <dlfcn.h>
+#endif
 
 #define GLIB_VERSION_MIN_REQUIRED GLIB_VERSION_2_30
 #include <gst/gst.h>
@@ -257,6 +260,23 @@ static ULONG popcount(ULONG val)
 #endif
 }
 
+#ifdef __APPLE__
+static void set_macos_plugin_path(void)
+{
+    Dl_info info;
+    const char *end;
+    char *path;
+
+    if (dladdr(set_macos_plugin_path, &info) && (end = strrchr(info.dli_fname, '/')) &&
+            asprintf(&path, "%.*s/../../gstreamer-1.0", (int)(end - info.dli_fname), info.dli_fname) >= 0)
+    {
+        if (g_file_test(path, G_FILE_TEST_IS_DIR))
+            setenv("GST_PLUGIN_SYSTEM_PATH_1_0", path, FALSE);
+        free(path);
+    }
+}
+#endif
+
 NTSTATUS wg_init_gstreamer(void *arg)
 {
     struct wg_init_gstreamer_params *params = arg;
@@ -276,7 +296,11 @@ NTSTATUS wg_init_gstreamer(void *arg)
     if (params->err_on)
         setenv("GST_DEBUG", "1", FALSE);
     setenv("GST_DEBUG_NO_COLOR", "1", FALSE);
+#ifdef __APPLE__
+    set_macos_plugin_path();
+#else
     setenv("GST_GL_WINDOW", "x11", FALSE);
+#endif
 
     /* GStreamer installs a temporary SEGV handler when it loads plugins
      * to initialize its registry calling exit(-1) when any fault is caught.

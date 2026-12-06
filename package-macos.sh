@@ -31,7 +31,8 @@ contents="$staging/$name/Contents"
 licenses="$contents/Resources/licenses"
 
 mkdir -p "$licenses/Wine" "$licenses/FreeType" "$licenses/GMP" "$licenses/Nettle" \
-    "$licenses/libtasn1" "$licenses/GnuTLS"
+    "$licenses/libtasn1" "$licenses/GnuTLS" "$licenses/FFmpeg" "$licenses/GStreamer" \
+    "$licenses/GLib" "$licenses/libffi" "$licenses/PCRE2" "$licenses/proxy-libintl"
 cp -Rp "$runtime" "$contents/Resources/wine"
 cp "$source/AUTHORS" "$source/COPYING.LIB" "$source/LICENSE" "$licenses/Wine/"
 cp "$source/THIRD_PARTY.md" "$licenses/"
@@ -40,6 +41,15 @@ cp "$source/THIRD_PARTY.md" "$licenses/"
 (cd "$dependencies/nettle-4.0" && cp COPYING.LESSERv3 COPYINGv2 COPYINGv3 "$licenses/Nettle/")
 (cd "$dependencies/libtasn1-4.21.0" && cp COPYING COPYING.LESSERv2 "$licenses/libtasn1/")
 (cd "$dependencies/gnutls-3.8.14" && cp COPYING COPYING.LESSERv2 "$licenses/GnuTLS/")
+(cd "$dependencies/ffmpeg-8.1.4" && cp LICENSE.md COPYING.LGPLv2.1 "$licenses/FFmpeg/")
+gst_sources="$dependencies/gstreamer-1.28.9/subprojects"
+for component in gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav; do
+    cp "$gst_sources/$component/COPYING" "$licenses/GStreamer/$component-COPYING"
+done
+cp "$gst_sources/glib-2.86.3/COPYING" "$licenses/GLib/"
+cp "$gst_sources/libffi-meson-3.2.9999.5/LICENSE" "$licenses/libffi/"
+cp "$gst_sources/pcre2-10.47/LICENCE.md" "$licenses/PCRE2/"
+cp "$gst_sources/proxy-libintl-0.5/COPYING" "$licenses/proxy-libintl/"
 
 cat > "$contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
