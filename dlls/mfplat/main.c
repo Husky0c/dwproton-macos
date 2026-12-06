@@ -9283,6 +9283,24 @@ static const IMFDXGIDeviceManagerVtbl dxgi_device_manager_vtbl =
     dxgi_device_manager_UnlockDevice,
 };
 
+extern void CDECL wine_get_host_version(const char **sysname, const char **release);
+
+static BOOL nikke_uses_software_video(void)
+{
+    WCHAR path[MAX_PATH];
+    const WCHAR *basename;
+    const char *sysname;
+    DWORD len;
+
+    len = GetModuleFileNameW(NULL, path, ARRAY_SIZE(path));
+    if (!len || len >= ARRAY_SIZE(path)) return FALSE;
+    basename = wcsrchr(path, '\\');
+    if (_wcsicmp(basename ? basename + 1 : path, L"nikke.exe")) return FALSE;
+
+    wine_get_host_version(&sysname, NULL);
+    return !strcmp(sysname, "Darwin");
+}
+
 /***********************************************************************
  *      MFCreateDXGIDeviceManager (mfplat.@)
  */
@@ -9293,7 +9311,8 @@ HRESULT WINAPI MFCreateDXGIDeviceManager(UINT *token, IMFDXGIDeviceManager **man
 
     TRACE("%p, %p.\n", token, manager);
 
-    if (do_not_create && do_not_create[0] != '\0')
+    /* NIKKE can use system-memory samples when its D3D11 backend cannot share video textures. */
+    if (do_not_create ? do_not_create[0] != '\0' : nikke_uses_software_video())
     {
         FIXME("stubbing out\n");
         return E_NOTIMPL;

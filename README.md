@@ -43,7 +43,7 @@ WINEPREFIX=/path/to/prefix /path/to/dwproton-x64-macos-11.0.5.app/Contents/Resou
 
 验证环境为 macOS 26.7.3、Intel Core i5-12600KF 和 NVIDIA GeForce RTX 5060。主分支构建通过了 32 位和 64 位 Windows 程序的基础运行测试。Apple Silicon 和其他显卡的兼容性待验证。
 
-NIKKE 已在开发构建中通过官方启动器进入大厅。测试时在游戏的 Wine 容器中单独配置了 DXVK。运行时内置 FFmpeg 和 GStreamer，支持登录和招募页面使用的 H.264 MP4 背景视频。若官方启动器的内嵌浏览器无法显示，可在 Heroic 的 NIKKE 条目中设置以下环境变量。
+NIKKE 已在开发构建中通过官方启动器进入大厅。测试时在游戏的 Wine 容器中单独配置了 DXVK。运行时内置 FFmpeg 和 GStreamer，并在 macOS 上为 NIKKE 自动使用软件视频帧，恢复登录和招募页面的 H.264 MP4 背景。游戏的 D3D11 渲染仍可使用 DXVK。若官方启动器的内嵌浏览器无法显示，可在 Heroic 的 NIKKE 条目中设置以下环境变量。
 
 ```sh
 export DWPROTON_NIKKE_BROWSER_ARGS='--disable-gpu --disable-gpu-compositing --disable-software-rasterizer --use-gl=disabled --in-process-gpu --disable-features=ForceSWDCompWhenDCompFallbackRequired'
