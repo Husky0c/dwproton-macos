@@ -31,6 +31,7 @@ WINE_DEFAULT_DEBUG_CHANNEL(vulkan);
 static HINSTANCE hinstance;
 #ifdef _WIN64
 BOOL batch_dynamic_state;
+BOOL batch_direct_draws;
 #endif
 static BOOL get_device_proc_addr_instance_procs = FALSE;
 static struct vulkan_instance_extensions instance_extensions; /* supported client instance extensions */
@@ -353,6 +354,12 @@ static BOOL WINAPI wine_vk_init(INIT_ONCE *once, void *param, void **context)
 
     batch_dynamic_state = GetEnvironmentVariableW(L"DWPROTON_VK_BATCH_STATE", value, ARRAY_SIZE(value)) == 1
                           && value[0] == '1';
+    /* Share the existing per-command-buffer FIFO. The state switch also
+     * controls allocation, so the draw switch must never enable it alone. */
+    batch_direct_draws = batch_dynamic_state &&
+                         GetEnvironmentVariableW(L"DWPROTON_VK_BATCH_DRAWS", value, ARRAY_SIZE(value)) == 1
+                         && value[0] == '1';
+    TRACE("Direct draw batching %s.\n", batch_direct_draws ? "enabled" : "disabled");
     TRACE("Dynamic state batching %s.\n", batch_dynamic_state ? "enabled" : "disabled");
 #endif
 

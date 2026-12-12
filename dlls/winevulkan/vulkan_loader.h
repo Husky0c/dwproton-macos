@@ -64,6 +64,7 @@ struct VkCommandBuffer_T
 #ifdef _WIN64
 #define MAX_PENDING_STATES 8
 extern BOOL batch_dynamic_state;
+extern BOOL batch_direct_draws;
 #endif
 
 struct vulkan_func

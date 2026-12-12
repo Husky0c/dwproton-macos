@@ -713,7 +713,14 @@ class VkFunction(object):
         proto += ")"
         return proto
 
+    def is_direct_draw(self):
+        # Only these two calls have entirely scalar draw parameters. Never
+        # defer indirect or multi-draw calls with buffer or pointer arguments.
+        return self.name in ("vkCmdDraw", "vkCmdDrawIndexed")
+
     def can_batch_state(self):
+        if self.is_direct_draw():
+            return True
         # Only defer value-only setters. The three pointer payloads below
         # have bounded, flat copies. Never retain application-owned storage.
         if self.name in ("vkCmdSetViewport", "vkCmdSetViewportWithCount", "vkCmdSetViewportWithCountEXT",
@@ -725,7 +732,8 @@ class VkFunction(object):
                         for p in self.params[1:]))
 
     def queue_state(self):
-        condition = "batch_dynamic_state && commandBuffer->state_count < MAX_PENDING_STATES"
+        flag = "batch_direct_draws" if self.is_direct_draw() else "batch_dynamic_state"
+        condition = f"{flag} && commandBuffer->state_count < MAX_PENDING_STATES"
         payload = ""
         if "pViewports" in self.params:
             condition += " && viewportCount == 1"
