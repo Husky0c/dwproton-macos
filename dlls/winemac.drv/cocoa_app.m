@@ -999,6 +999,7 @@ static NSString* WineLocalizedString(unsigned int stringID)
 
     - (void) unhideCursor
     {
+        rawMouseHitTime = 0;
         if (clientWantsCursorHidden)
         {
             clientWantsCursorHidden = FALSE;
@@ -1407,6 +1408,8 @@ static NSString* WineLocalizedString(unsigned int stringID)
     {
         NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
 
+        const char* option = getenv("DWPROTON_MAC_RAW_MOUSE_TARGET_CACHE");
+        cacheRawMouseTarget = option && !strcmp(option, "1");
         gameControllerMice = [[NSMutableSet alloc] init];
         [center addObserver:self selector:@selector(addGameControllerMouseNotification:)
                        name:GCMouseDidConnectNotification object:nil];
@@ -1420,6 +1423,9 @@ static NSString* WineLocalizedString(unsigned int stringID)
     {
         WineWindow* targetWindow;
         BOOL drag = [anEvent type] != NSEventTypeMouseMoved;
+
+        if (drag || mouseCaptureWindow || [windowsBeingDragged count])
+            rawMouseHitTime = 0;
 
         if ([windowsBeingDragged count])
             targetWindow = nil;
@@ -1435,13 +1441,27 @@ static NSString* WineLocalizedString(unsigned int stringID)
                cursor and post the event as being for that window. */
             CGPoint cgpoint = CGEventGetLocation([anEvent CGEvent]);
             NSPoint point = [self flippedMouseLocation:NSPointFromCGPoint(cgpoint)];
-            NSInteger windowUnderNumber;
+            BOOL cacheable = cacheRawMouseTarget && clientWantsCursorHidden &&
+                             [gameControllerMice count] && [NSApp isActive];
+            NSWindow* key = cacheable ? [NSApp keyWindow] : nil;
+            NSTimeInterval now = key ? [[NSProcessInfo processInfo] systemUptime] : 0;
 
-            windowUnderNumber = [NSWindow windowNumberAtPoint:point
-                                  belowWindowWithWindowNumber:0];
-            targetWindow = (WineWindow*)[NSApp windowWithWindowNumber:windowUnderNumber];
-            if (!NSMouseInRect(point, [targetWindow contentRectForFrameRect:[targetWindow frame]], NO))
-                targetWindow = nil;
+            /* The WindowServer hit test is synchronous. While a game has hidden
+               the cursor and receives relative motion separately, reuse only a
+               confirmed hit on the same key window for at most 8 ms. Do not
+               extend the deadline on hits or coalesce input events. */
+            if (key && key == lastTargetWindow && [anEvent window] == key &&
+                rawMouseHitTime > 0 && now >= rawMouseHitTime && now - rawMouseHitTime < 0.008 &&
+                NSMouseInRect(point, [key contentRectForFrameRect:[key frame]], NO))
+                targetWindow = lastTargetWindow;
+            else
+            {
+                NSInteger number = [NSWindow windowNumberAtPoint:point belowWindowWithWindowNumber:0];
+                targetWindow = (WineWindow*)[NSApp windowWithWindowNumber:number];
+                if (!NSMouseInRect(point, [targetWindow contentRectForFrameRect:[targetWindow frame]], NO))
+                    targetWindow = nil;
+                rawMouseHitTime = targetWindow == key && [key isKindOfClass:[WineWindow class]] ? now : 0;
+            }
         }
 
         if ([targetWindow isKindOfClass:[WineWindow class]])
@@ -1953,6 +1973,7 @@ static NSString* WineLocalizedString(unsigned int stringID)
                          queue:nil
                     usingBlock:^(NSNotification *note){
             NSWindow* window = [note object];
+            rawMouseHitTime = 0;
             [keyWindows removeObjectIdenticalTo:window];
             [keyWindows insertObject:window atIndex:0];
         }];
@@ -2304,6 +2325,7 @@ static NSString* WineLocalizedString(unsigned int stringID)
         WineEventQueue* queue;
 
         [self invalidateGotFocusEvents];
+        rawMouseHitTime = 0;
         rawMouseDeltaX = rawMouseDeltaY = 0;
 
         event = macdrv_create_event(APP_DEACTIVATED, nil);

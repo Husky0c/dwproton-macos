@@ -67,6 +67,8 @@ enum {
     double mouseMoveDeltaX, mouseMoveDeltaY;
     NSUInteger unmatchedMouseDowns;
     NSMutableSet* gameControllerMice;
+    BOOL cacheRawMouseTarget;
+    NSTimeInterval rawMouseHitTime;
     double rawMouseDeltaX, rawMouseDeltaY;
 
     NSTimeInterval lastScrollTime;
