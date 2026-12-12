@@ -54,7 +54,17 @@ struct VkCommandBuffer_T
 {
     struct vulkan_client_object obj;
     struct list pool_link;
+#ifdef _WIN64
+    /* Command buffers are externally synchronized, even across recording threads. */
+    unsigned int state_count;
+    struct vk_dynamic_state states[];
+#endif
 };
+
+#ifdef _WIN64
+#define MAX_PENDING_STATES 8
+extern BOOL batch_dynamic_state;
+#endif
 
 struct vulkan_func
 {

@@ -713,10 +713,51 @@ class VkFunction(object):
         proto += ")"
         return proto
 
+    def can_batch_state(self):
+        # Only defer value-only setters. The three pointer payloads below
+        # have bounded, flat copies. Never retain application-owned storage.
+        if self.name in ("vkCmdSetViewport", "vkCmdSetViewportWithCount", "vkCmdSetViewportWithCountEXT",
+                         "vkCmdSetScissor", "vkCmdSetScissorWithCount", "vkCmdSetScissorWithCountEXT",
+                         "vkCmdSetBlendConstants"):
+            return True
+        return (self.name.startswith("vkCmdSet") and self.type == "void"
+                and all(not (p.is_pointer() or p.array_lens or p.is_handle() or p.struct)
+                        for p in self.params[1:]))
+
+    def queue_state(self):
+        condition = "batch_dynamic_state && commandBuffer->state_count < MAX_PENDING_STATES"
+        payload = ""
+        if "pViewports" in self.params:
+            condition += " && viewportCount == 1"
+            payload = "        state->viewport = *pViewports;\n        params.pViewports = &state->viewport;\n"
+        elif "pScissors" in self.params:
+            condition += " && scissorCount == 1"
+            payload = "        state->scissor = *pScissors;\n        params.pScissors = &state->scissor;\n"
+        elif self.name == "vkCmdSetBlendConstants":
+            payload = ("        memcpy(state->blend, blendConstants, sizeof(state->blend));\n"
+                       "        params.blendConstants = state->blend;\n")
+
+        return ("#ifdef _WIN64\n"
+                f"    if ({condition})\n"
+                "    {\n"
+                "        struct vk_dynamic_state *state = &commandBuffer->states[commandBuffer->state_count++];\n\n"
+                f"{payload}"
+                f"        state->code = unix_{self.name};\n"
+                f"        state->args.{self.name} = params;\n"
+                "        return;\n"
+                "    }\n"
+                "#endif\n")
+
     def loader_body(self):
         body = "    struct {0}_params params;\n".format(self.name)
         for p in self.params:
             body += "    params.{0} = {0};\n".format(p.name)
+
+        if self.can_batch_state():
+            body += self.queue_state()
+        elif self.name in ("vkBeginCommandBuffer", "vkResetCommandBuffer"):
+            # Beginning a new recording also covers a preceding pool reset.
+            body += "#ifdef _WIN64\n    commandBuffer->state_count = 0;\n#endif\n"
 
         # Call the Unix function.
         if self.is_perf_critical():
@@ -756,6 +797,12 @@ class VkFunction(object):
             body += "    struct conversion_context local_ctx;\n"
             body += "    struct conversion_context *ctx = &local_ctx;\n"
         body += "\n"
+
+        # Drain on the host side of the next command, including a full queue
+        # or an unsupported setter. No additional Unix transition is necessary.
+        if not conv and (self.name.startswith("vkCmd") or self.name == "vkEndCommandBuffer"):
+            body += ("    if (params->commandBuffer->state_count)\n"
+                     "        flush_dynamic_state(params->commandBuffer);\n")
 
         if not self.is_perf_critical():
             body += "    {0}\n".format(self.trace(params_prefix=params_prefix, conv=conv))
@@ -2492,6 +2539,7 @@ class VkGenerator(object):
 
         f.write("#include \"config.h\"\n\n")
 
+        f.write("#include <assert.h>\n")
         f.write("#include <stdlib.h>\n\n")
 
         f.write("#include \"vulkan_private.h\"\n\n")
@@ -2561,7 +2609,20 @@ class VkGenerator(object):
         f.write("}\n\n")
 
         f.write(conv_helpers)
+        f.write("#ifdef _WIN64\nstatic void flush_dynamic_state(VkCommandBuffer buffer);\n#endif\n\n")
         f.write(thunks)
+
+        f.write("#ifdef _WIN64\n")
+        f.write("static void flush_dynamic_state(VkCommandBuffer buffer)\n{\n")
+        f.write("    unsigned int i, count = buffer->state_count;\n\n")
+        f.write("    buffer->state_count = 0;\n")
+        f.write("    for (i = 0; i < count; ++i)\n    {\n")
+        f.write("        struct vk_dynamic_state *state = &buffer->states[i];\n\n")
+        f.write("        switch (state->code)\n        {\n")
+        for func in self.registry.funcs.values():
+            if func.needs_exposing() and func.can_batch_state():
+                f.write(f"        case unix_{func.name}: thunk64_{func.name}(&state->args.{func.name}); break;\n")
+        f.write("        default: assert(0);\n        }\n    }\n}\n#endif\n\n")
 
         f.write("BOOL wine_vk_is_type_wrapped(VkObjectType type)\n")
         f.write("{\n")
@@ -2755,6 +2816,14 @@ class VkGenerator(object):
                 f.write("    {0} result;\n".format(vk_func.type))
             f.write("};\n\n");
 
+        f.write("#ifdef _WIN64\nstruct vk_dynamic_state\n{\n")
+        f.write("    enum unix_call code;\n    union\n    {\n")
+        for func in self.registry.funcs.values():
+            if func.needs_exposing() and func.can_batch_state():
+                f.write(f"        struct {func.name}_params {func.name};\n")
+        f.write("    } args;\n")
+        f.write("    union { VkViewport viewport; VkRect2D scissor; float blend[4]; };\n")
+        f.write("};\n#endif\n\n")
         f.write("#endif /* __WINE_VULKAN_LOADER_THUNKS_H */\n")
 
     def generate_vulkan_h(self, f):

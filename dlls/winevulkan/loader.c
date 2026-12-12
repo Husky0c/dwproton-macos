@@ -29,6 +29,9 @@ WINE_DEFAULT_DEBUG_CHANNEL(vulkan);
 #define WINE_VULKAN_ICD_VERSION 4
 
 static HINSTANCE hinstance;
+#ifdef _WIN64
+BOOL batch_dynamic_state;
+#endif
 static BOOL get_device_proc_addr_instance_procs = FALSE;
 static struct vulkan_instance_extensions instance_extensions; /* supported client instance extensions */
 
@@ -80,7 +83,7 @@ static BOOL is_available_device_function(VkDevice device, const char *name)
 static void *vulkan_client_object_create(size_t size)
 {
     struct vulkan_client_object *object = calloc(1, size);
-    object->loader_magic = VULKAN_ICD_MAGIC_VALUE;
+    if (object) object->loader_magic = VULKAN_ICD_MAGIC_VALUE;
     return object;
 }
 
@@ -344,6 +347,14 @@ static BOOL WINAPI wine_vk_init(INIT_ONCE *once, void *param, void **context)
         .call_vulkan_debug_utils_callback = (UINT_PTR)call_vulkan_debug_utils_callback,
         .extensions = &instance_extensions,
     };
+
+#ifdef _WIN64
+    WCHAR value[2];
+
+    batch_dynamic_state = GetEnvironmentVariableW(L"DWPROTON_VK_BATCH_STATE", value, ARRAY_SIZE(value)) == 1
+                          && value[0] == '1';
+    TRACE("Dynamic state batching %s.\n", batch_dynamic_state ? "enabled" : "disabled");
+#endif
 
     return !__wine_init_unix_call() && !UNIX_CALL(init, &params);
 }
@@ -733,10 +744,21 @@ VkResult WINAPI vkAllocateCommandBuffers(VkDevice device, const VkCommandBufferA
 {
     struct vk_command_pool *pool = command_pool_from_handle(allocate_info->commandPool);
     struct vkAllocateCommandBuffers_params params;
+    size_t size = sizeof(*buffers[0]);
     uint32_t i;
 
+#ifdef _WIN64
+    if (batch_dynamic_state) size += MAX_PENDING_STATES * sizeof(struct vk_dynamic_state);
+#endif
     for (i = 0; i < allocate_info->commandBufferCount; i++)
-        buffers[i] = vulkan_client_object_create(sizeof(*buffers[i]));
+    {
+        if (!(buffers[i] = vulkan_client_object_create(size)))
+        {
+            while (i) free(buffers[--i]);
+            memset(buffers, 0, allocate_info->commandBufferCount * sizeof(*buffers));
+            return VK_ERROR_OUT_OF_HOST_MEMORY;
+        }
+    }
 
     params.device = device;
     params.pAllocateInfo = allocate_info;
