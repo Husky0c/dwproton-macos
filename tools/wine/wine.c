@@ -56,6 +56,13 @@ int main( int argc, char *argv[] )
 {
     void (*init_func)(int, char **);
 
+#ifdef __APPLE__
+    /* Performance preview defaults. Keep explicit per-game overrides for A/B testing. */
+    setenv( "DWPROTON_MAC_RAW_MOUSE_TARGET_CACHE", "1", 0 );
+    setenv( "DWPROTON_VK_BATCH_STATE", "1", 0 );
+    setenv( "DWPROTON_VK_BATCH_DRAWS", "1", 0 );
+#endif
+
     bindir = get_bindir( argv[0] );
     libdir = get_libdir( bindir );
     init_func = dlsym( load_ntdll(), "__wine_main" );
