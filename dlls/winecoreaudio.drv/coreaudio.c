@@ -42,6 +42,7 @@
 #include <fcntl.h>
 #include <fenv.h>
 #include <unistd.h>
+#include <pthread.h>
 
 #include <CoreAudio/CoreAudio.h>
 #include <AudioToolbox/AudioFormat.h>
@@ -84,6 +85,8 @@ struct coreaudio_stream
     AudioConverterRef converter;
     AudioStreamBasicDescription dev_desc; /* audio unit format, not necessarily the same as fmt */
     AudioDeviceID dev_id;
+    char *render_uid;
+    BOOL rendered;
 
     EDataFlow flow;
     DWORD flags;
@@ -216,6 +219,56 @@ static NTSTATUS unix_process_attach(void *args)
     return STATUS_SUCCESS;
 }
 
+/* Keep the default endpoint identity stable even when the HAL device disappears.
+ * Physical endpoints remain selectable, including the current default device. */
+#define DEFAULT_RENDER_UID "wine:macos:default-output"
+
+static pthread_mutex_t devices_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t devices_changed = PTHREAD_COND_INITIALIZER;
+static UINT64 devices_generation;
+
+static OSStatus devices_listener(AudioObjectID object, UInt32 count,
+                                 const AudioObjectPropertyAddress *addresses, void *context)
+{
+    pthread_mutex_lock(&devices_mutex);
+    devices_generation++;
+    pthread_cond_broadcast(&devices_changed);
+    pthread_mutex_unlock(&devices_mutex);
+    return noErr;
+}
+
+static NTSTATUS unix_wait_endpoint_change(void *args)
+{
+    struct wait_endpoint_change_params *params = args;
+    const AudioObjectPropertyAddress addr = {kAudioHardwarePropertyDevices,
+        kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+
+    /* MMDevAPI probes with zero timeout before pinning the driver. Register
+     * only on the pinned worker, then force one refresh to cover startup. */
+    if (!params->timeout_ms)
+    {
+        params->generation = 0;
+        params->result = S_OK;
+        return STATUS_SUCCESS;
+    }
+    if (!params->generation)
+    {
+        if (AudioObjectAddPropertyListener(kAudioObjectSystemObject, &addr, devices_listener, NULL))
+        {
+            params->result = E_FAIL;
+            return STATUS_SUCCESS;
+        }
+        devices_listener(0, 0, NULL, NULL);
+    }
+    pthread_mutex_lock(&devices_mutex);
+    while (params->generation == devices_generation)
+        pthread_cond_wait(&devices_changed, &devices_mutex);
+    params->generation = devices_generation;
+    pthread_mutex_unlock(&devices_mutex);
+    params->result = S_OK;
+    return STATUS_SUCCESS;
+}
+
 static NTSTATUS unix_get_endpoint_ids(void *args)
 {
     struct get_endpoint_ids_params *params = args;
@@ -262,7 +315,7 @@ static NTSTATUS unix_get_endpoint_ids(void *args)
 
     num_devices = devsize / sizeof(AudioDeviceID);
     devices = malloc(devsize);
-    info = malloc(num_devices * sizeof(*info));
+    info = malloc((num_devices + 1) * sizeof(*info));
     if(!devices || !info){
         free(info);
         free(devices);
@@ -282,7 +335,7 @@ static NTSTATUS unix_get_endpoint_ids(void *args)
     addr.mScope = get_scope(params->flow);
     addr.mElement = 0;
 
-    for(i = 0; i < num_devices; i++){
+    for(i = 0; i < devsize / sizeof(*devices); i++){
         if(!device_has_channels(devices[i], params->flow)) continue;
 
         addr.mSelector = kAudioObjectPropertyName;
@@ -306,6 +359,13 @@ static NTSTATUS unix_get_endpoint_ids(void *args)
         info[params->num++].id = devices[i];
     }
     free(devices);
+
+    if (params->flow == eRender && params->num)
+    {
+        info[params->num].name = CFRetain(CFSTR("macOS Default Output"));
+        info[params->num].uid = CFRetain(CFSTR(DEFAULT_RENDER_UID));
+        info[params->num++].id = default_id;
+    }
 
     offset = needed = sizeof(*endpoint) * params->num;
     endpoint = params->endpoints;
@@ -394,6 +454,7 @@ static OSStatus ca_render_cb(void *user, AudioUnitRenderActionFlags *flags,
     os_unfair_lock_lock(&stream->lock);
 
     if(stream->playing){
+        stream->rendered = TRUE;
         lcl_offs_bytes = stream->lcl_offs_frames * stream->fmt->nBlockAlign;
         to_copy_frames = min(nframes, stream->held_frames);
         to_copy_bytes = to_copy_frames * stream->fmt->nBlockAlign;
@@ -698,6 +759,16 @@ static AudioDeviceID dev_id_from_device(const char *device)
         .mSelector = kAudioHardwarePropertyTranslateUIDToDevice,
     };
 
+    if (!strcmp(device, DEFAULT_RENDER_UID))
+    {
+        const AudioObjectPropertyAddress output = {kAudioHardwarePropertyDefaultOutputDevice,
+            kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+        size = sizeof(id);
+        if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &output, 0, NULL, &size, &id))
+            return kAudioObjectUnknown;
+        return id;
+    }
+
     uid = CFStringCreateWithCStringNoCopy(NULL, device, kCFStringEncodingUTF8, kCFAllocatorNull);
 
     size = sizeof(id);
@@ -714,12 +785,68 @@ static AudioDeviceID dev_id_from_device(const char *device)
     return id;
 }
 
+static HRESULT open_unit(struct coreaudio_stream *stream, AudioDeviceID device)
+{
+    AudioComponentInstance unit;
+    AURenderCallbackStruct input;
+    OSStatus sc;
+    HRESULT hr;
+
+    if(!(unit = get_audiounit(stream->flow, device))){
+        hr = AUDCLNT_E_DEVICE_INVALIDATED;
+        goto failed;
+    }
+
+    hr = ca_setup_audiounit(stream->flow, unit, stream->fmt, &stream->dev_desc, &stream->converter);
+    if(FAILED(hr)) goto failed;
+
+    input.inputProcRefCon = stream;
+    if(stream->flow == eCapture){
+        input.inputProc = ca_capture_cb;
+        sc = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_SetInputCallback,
+                                  kAudioUnitScope_Output, 1, &input, sizeof(input));
+    }else{
+        input.inputProc = ca_render_cb;
+        sc = AudioUnitSetProperty(unit, kAudioUnitProperty_SetRenderCallback,
+                                  kAudioUnitScope_Input, 0, &input, sizeof(input));
+    }
+    if(sc != noErr){
+        WARN("Couldn't set callback: %x\n", (int)sc);
+        hr = osstatus_to_hresult(sc);
+        goto failed;
+    }
+
+    sc = AudioUnitInitialize(unit);
+    if(sc != noErr){
+        WARN("Couldn't initialize: %x\n", (int)sc);
+        hr = osstatus_to_hresult(sc);
+        goto failed;
+    }
+
+    /* we play audio continuously because AudioOutputUnitStart sometimes takes
+     * a while to return */
+    sc = AudioOutputUnitStart(unit);
+    if(sc != noErr){
+        WARN("Unit failed to start: %x\n", (int)sc);
+        hr = osstatus_to_hresult(sc);
+        goto failed;
+    }
+
+    os_unfair_lock_lock(&stream->lock);
+    stream->unit = unit;
+    stream->dev_id = device;
+    os_unfair_lock_unlock(&stream->lock);
+    return S_OK;
+
+failed:
+    if (unit) AudioComponentInstanceDispose(unit);
+    return hr;
+}
+
 static NTSTATUS unix_create_stream(void *args)
 {
     struct create_stream_params *params = args;
     struct coreaudio_stream *stream;
-    AURenderCallbackStruct input;
-    OSStatus sc;
     SIZE_T size;
 
     params->result = S_OK;
@@ -746,45 +873,13 @@ static NTSTATUS unix_create_stream(void *args)
     if(params->share == AUDCLNT_SHAREMODE_EXCLUSIVE)
         stream->bufsize_frames -= stream->bufsize_frames % stream->period_frames;
 
-    if(!(stream->unit = get_audiounit(stream->flow, stream->dev_id))){
-        params->result = AUDCLNT_E_DEVICE_INVALIDATED;
+    if (stream->flow == eRender && !(stream->render_uid = strdup(params->device)))
+    {
+        params->result = E_OUTOFMEMORY;
         goto end;
     }
-
-    params->result = ca_setup_audiounit(stream->flow, stream->unit, stream->fmt, &stream->dev_desc, &stream->converter);
-    if(FAILED(params->result)) goto end;
-
-    input.inputProcRefCon = stream;
-    if(stream->flow == eCapture){
-        input.inputProc = ca_capture_cb;
-        sc = AudioUnitSetProperty(stream->unit, kAudioOutputUnitProperty_SetInputCallback,
-                                  kAudioUnitScope_Output, 1, &input, sizeof(input));
-    }else{
-        input.inputProc = ca_render_cb;
-        sc = AudioUnitSetProperty(stream->unit, kAudioUnitProperty_SetRenderCallback,
-                                  kAudioUnitScope_Input, 0, &input, sizeof(input));
-    }
-    if(sc != noErr){
-        WARN("Couldn't set callback: %x\n", (int)sc);
-        params->result = osstatus_to_hresult(sc);
-        goto end;
-    }
-
-    sc = AudioUnitInitialize(stream->unit);
-    if(sc != noErr){
-        WARN("Couldn't initialize: %x\n", (int)sc);
-        params->result = osstatus_to_hresult(sc);
-        goto end;
-    }
-
-    /* we play audio continuously because AudioOutputUnitStart sometimes takes
-     * a while to return */
-    sc = AudioOutputUnitStart(stream->unit);
-    if(sc != noErr){
-        WARN("Unit failed to start: %x\n", (int)sc);
-        params->result = osstatus_to_hresult(sc);
-        goto end;
-    }
+    params->result = open_unit(stream, stream->dev_id);
+    if (FAILED(params->result)) goto end;
 
     size = stream->bufsize_frames * stream->fmt->nBlockAlign;
     if(NtAllocateVirtualMemory(GetCurrentProcess(), (void **)&stream->local_buffer, zero_bits,
@@ -804,6 +899,7 @@ end:
     if(FAILED(params->result)){
         if(stream->converter) AudioConverterDispose(stream->converter);
         if(stream->unit) AudioComponentInstanceDispose(stream->unit);
+        free(stream->render_uid);
         free(stream->fmt);
         free(stream);
     } else {
@@ -821,7 +917,7 @@ static NTSTATUS unix_release_stream( void *args )
     SIZE_T size;
 
     if(stream->timer_thread){
-        stream->please_quit = TRUE;
+        WriteRelease(&stream->please_quit, TRUE);
         NtWaitForSingleObject(stream->timer_thread, FALSE, NULL);
         NtClose(stream->timer_thread);
     }
@@ -845,6 +941,7 @@ static NTSTATUS unix_release_stream( void *args )
         NtFreeVirtualMemory(GetCurrentProcess(), (void **)&stream->tmp_buffer,
                             &size, MEM_RELEASE);
     }
+    free(stream->render_uid);
     free(stream->fmt);
     free(stream);
     params->result = S_OK;
@@ -1351,20 +1448,66 @@ static NTSTATUS unix_get_current_padding(void *args)
     return STATUS_SUCCESS;
 }
 
+/* Only the timer replaces a running render unit. Release joins the timer
+ * before disposing the unit. Never stop a unit under the callback lock. */
+static void check_render_device(struct coreaudio_stream *stream)
+{
+    AudioComponentInstance old;
+    AudioDeviceID device;
+    BOOL rendered, playing;
+
+    os_unfair_lock_lock(&stream->lock);
+    playing = stream->playing;
+    rendered = stream->rendered;
+    stream->rendered = FALSE;
+    os_unfair_lock_unlock(&stream->lock);
+    if (!playing) return;
+    if (rendered && strcmp(stream->render_uid, DEFAULT_RENDER_UID)) return;
+
+    device = dev_id_from_device(stream->render_uid);
+    if (!device || (device == stream->dev_id && rendered)) return;
+
+    TRACE("Reopening render unit %u -> %u, callbacks %d.\n",
+          (unsigned int)stream->dev_id, (unsigned int)device, rendered);
+    os_unfair_lock_lock(&stream->lock);
+    old = stream->unit;
+    stream->unit = NULL;
+    os_unfair_lock_unlock(&stream->lock);
+    if (old)
+    {
+        AudioOutputUnitStop(old);
+        AudioComponentInstanceDispose(old);
+    }
+    /* A reconnect can reuse the same ID or publish it before the device
+     * accepts I/O. Retry on the next tick without discarding queued audio. */
+    if (FAILED(open_unit(stream, device)))
+        WARN("Render device %u not ready.\n", (unsigned int)device);
+}
+
 static void unix_timer_loop(void *args)
 {
     struct coreaudio_stream *stream = args;
     LARGE_INTEGER delay, next, last;
+    LONGLONG check_at;
     int adjust;
 
     delay.QuadPart = -stream->period;
     NtQueryPerformanceCounter(&last, NULL);
     next.QuadPart = last.QuadPart + stream->period;
 
-    while(!stream->please_quit){
+    check_at = last.QuadPart + 5000000;
+    while(!ReadAcquire(&stream->please_quit)){
         NtSetEvent(stream->event, NULL);
         NtDelayExecution(FALSE, &delay);
         NtQueryPerformanceCounter(&last, NULL);
+
+        if (stream->render_uid && last.QuadPart >= check_at)
+        {
+            check_render_device(stream);
+            NtQueryPerformanceCounter(&last, NULL);
+            check_at = last.QuadPart + 5000000;
+            if (next.QuadPart < last.QuadPart - stream->period) next = last;
+        }
 
         adjust = next.QuadPart - last.QuadPart;
         if(adjust > stream->period / 2)
@@ -1795,7 +1938,12 @@ static NTSTATUS unix_set_volumes(void *args)
         kAudioObjectPropertyElementMain
     };
 
-    sc = AudioObjectSetPropertyData(stream->dev_id, &prop_addr, 0, NULL, sizeof(float), &level);
+    AudioDeviceID device;
+
+    os_unfair_lock_lock(&stream->lock);
+    device = stream->dev_id;
+    os_unfair_lock_unlock(&stream->lock);
+    sc = AudioObjectSetPropertyData(device, &prop_addr, 0, NULL, sizeof(float), &level);
     if (sc == noErr)
         level = 1.0f;
     else
@@ -1806,7 +1954,7 @@ static NTSTATUS unix_set_volumes(void *args)
 
         prop_addr.mElement = i;
 
-        sc = AudioObjectSetPropertyData(stream->dev_id, &prop_addr, 0, NULL, sizeof(float), &vol);
+        sc = AudioObjectSetPropertyData(device, &prop_addr, 0, NULL, sizeof(float), &vol);
         if (sc != noErr) {
             WARN("Couldn't set channel #%u volume: %x\n", i, (int)sc);
         }
@@ -1875,7 +2023,7 @@ const unixlib_entry_t __wine_unix_call_funcs[] =
     unix_midi_in_message,
     unix_midi_notify_wait,
     unix_not_implemented,
-    unix_not_implemented,
+    unix_wait_endpoint_change,
 };
 
 C_ASSERT(ARRAYSIZE(__wine_unix_call_funcs) == funcs_count);
@@ -2317,7 +2465,7 @@ const unixlib_entry_t __wine_unix_call_wow64_funcs[] =
     unix_wow64_midi_in_message,
     unix_wow64_midi_notify_wait,
     unix_not_implemented,
-    unix_not_implemented,
+    unix_wait_endpoint_change,
 };
 
 C_ASSERT(ARRAYSIZE(__wine_unix_call_wow64_funcs) == funcs_count);
