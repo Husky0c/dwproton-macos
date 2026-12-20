@@ -16,4 +16,4 @@ sh package-macos.sh "$PWD/out/wine-build/stage/opt/dwproton-macos" "$PWD/out/dep
 
 `build-deps.sh` places the FFmpeg and GStreamer libraries in `out/deps/media`. `build.sh` bundles them with Wine. Set `MEDIA_PREFIX` when you build the dependencies in a separate directory.
 
-`package-macos.sh` reads the macOS release version from `MACOS_VERSION` and generates `out/dwproton-x64-macos-11.0.5.app` for Heroic. The Wine CLI reports the Git build identifier when built from a tagged checkout.
+`package-macos.sh` reads the macOS release version from `MACOS_VERSION` and generates `out/dwproton-x64-macos-11.0.6.app` for Heroic. The Wine CLI reports the Git build identifier when built from a tagged checkout.

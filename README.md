@@ -10,24 +10,30 @@ DWProton macOS 是面向 Intel macOS 的 Wine 运行时，基于 DWProton 11.0-1
 
 ## 安装
 
-1. 下载 `dwproton-x64-macos-11.0.5.tar.gz` 和 `SHA256SUMS`。[预览版下载](https://github.com/Husky0c/dwproton-macos/releases) · [版本说明](CHANGELOG.md)
+1. 下载 `dwproton-x64-macos-11.0.6.tar.gz` 和 `SHA256SUMS`。[预览版下载](https://github.com/Husky0c/dwproton-macos/releases) · [版本说明](CHANGELOG.md)
 2. 在下载目录校验并解压。
 
    ```sh
    shasum -a 256 -c --ignore-missing SHA256SUMS &&
-     tar -xzf dwproton-x64-macos-11.0.5.tar.gz
+     tar -xzf dwproton-x64-macos-11.0.6.tar.gz
    ```
 
-3. 将解压得到的 `dwproton-x64-macos-11.0.5.app` 放入 `~/Library/Application Support/heroic/tools/wine/`。
-4. 重启 Heroic，在游戏设置的 Wine 版本中选择 **DWProton macOS x64 - 11.0.5**。
+3. 将解压得到的 `dwproton-x64-macos-11.0.6.app` 放入 `~/Library/Application Support/heroic/tools/wine/`。
+4. 重启 Heroic，在游戏设置的 Wine 版本中选择 **DWProton macOS x64 - 11.0.6**。
 
 安装后可从终端检查运行时版本。
 
 ```sh
-"$HOME/Library/Application Support/heroic/tools/wine/dwproton-x64-macos-11.0.5.app/Contents/Resources/wine/bin/wine" --version
+"$HOME/Library/Application Support/heroic/tools/wine/dwproton-x64-macos-11.0.6.app/Contents/Resources/wine/bin/wine" --version
 ```
 
-Heroic 显示 macOS 发行版本 `11.0.5`。从发行标签构建的 `wine --version` 显示 `v11.0.5 (CachyOS)`，Wine 基线版本为 `11.0`。
+Heroic 显示 macOS 发行版本 `11.0.6`。从发行标签构建的 `wine --version` 显示 `v11.0.6 (CachyOS)`，Wine 基线版本为 `11.0`。
+
+## 输出设备与性能选项
+
+游戏选择系统默认播放设备或 `macOS Default Output` 时，声音跟随 macOS 默认输出。蓝牙耳机断开后，声音可能转到扬声器。重新连接后，若系统仍选用扬声器，请在 macOS 声音设置中选择耳机。需要固定输出时，直接在游戏里选具体设备。此功能适用于播放，不切换麦克风。
+
+64 位 Vulkan 动态状态和直接绘制批处理默认开启。可在 Heroic 中设置 `DWPROTON_VK_BATCH_DRAWS=0` 单独关闭绘制批处理，或用 `DWPROTON_VK_BATCH_STATE=0` 关闭两者。使用 GameController 原始鼠标输入时，默认短暂缓存窗口命中结果，可用 `DWPROTON_MAC_RAW_MOUSE_TARGET_CACHE=0` 关闭。原始鼠标输入仍需单独启用。
 
 ## MSync
 
@@ -36,7 +42,7 @@ Heroic 显示 macOS 发行版本 `11.0.5`。从发行标签构建的 `wine --ver
 命令行可对目标容器执行以下命令，再用所需的 `WINEMSYNC` 设置启动程序。
 
 ```sh
-WINEPREFIX=/path/to/prefix /path/to/dwproton-x64-macos-11.0.5.app/Contents/Resources/wine/bin/wineserver -k
+WINEPREFIX=/path/to/prefix /path/to/dwproton-x64-macos-11.0.6.app/Contents/Resources/wine/bin/wineserver -k
 ```
 
 ## 兼容性
